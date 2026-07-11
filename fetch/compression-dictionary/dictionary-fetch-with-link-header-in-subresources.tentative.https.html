@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<head>
+<meta charset="utf-8">
+<meta name="timeout" content="long"/>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<script src="./resources/compression-dictionary-util.sub.js"></script>
+<link rel="help" href="https://github.com/whatwg/html/issues/11619">
+<link rel="help" href="https://github.com/whatwg/fetch/pull/1409">
+</head>
+<body>
+
+<script>
+  let fetchedDictionaries = [];
+  const observer = new PerformanceObserver((list) => {
+    list.getEntries().forEach(entry => {
+      const url = new URL(entry.name);
+      if (url.pathname.endsWith("register-dictionary.py")) {
+        fetchedDictionaries.push(url.search);
+      }
+    });
+  });
+  observer.observe({ type: "resource", buffered: true});
+
+  function createSubresources() {
+
+    function createSubresourceURL(base_page_url, subresource) {
+      const dict_url = new URL(
+        `${kRegisterDictionaryPath}?${subresource}`, location.href);
+      return `${base_page_url}?pipe=header(link,<${encodeURIComponent(dict_url.href)}>; rel="compression-dictionary")`;
+    }
+
+    let subresources = [], element, name, url;
+
+    // image
+    subresource = "image";
+    url = createSubresourceURL("/common/square.png", subresource);
+    element = document.createElement("img");
+    element.src = url;
+    document.body.appendChild(element);
+    subresources.push(subresource);
+
+    // script
+    subresource = "script";
+    url = createSubresourceURL("./resources/empty.js", subresource);
+    element = document.createElement("script");
+    element.src = url
+    document.head.appendChild(element);
+    subresources.push(subresource);
+
+    // link
+    subresource = "stylesheet";
+    url = createSubresourceURL("./resources/empty.css", subresource);
+    element = document.createElement("link");
+    element.rel = "stylesheet";
+    element.href = url;
+    document.head.appendChild(element);
+    subresources.push(subresource);
+
+    // font
+    subresource = "font";
+    url = createSubresourceURL("/fonts/Ahem.ttf", subresource);
+    const font = new FontFace("my-font", `url('${url}')`);
+    document.fonts.add(font);
+    font.load();
+    subresources.push(subresource);
+
+    return subresources;
+  }
+
+  // waits a bit before running tests, to give a chance for fetches to happen...
+  promise_setup(async () => {
+    await new Promise(resolve => window.addEventListener("load", resolve));
+    await document.fonts.ready;
+    await new Promise(resolve => step_timeout(resolve, 3000));
+  });
+
+  createSubresources().forEach(subresource => {
+    compression_dictionary_promise_test(async (t) => {
+      assert_false(fetchedDictionaries.includes(`?${subresource}`), `dictionary ${kRegisterDictionaryPath}?${subresource} not fetched`);
+    }, `Link rel=compression-dictionary headers on ${subresource} subresource do not trigger any fetch request.`);
+  });
+</script>
+</body>
